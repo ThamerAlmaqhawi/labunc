@@ -105,3 +105,64 @@ func TestLexErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePrecedence(t *testing.T) {
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"1 + 2*3", "(1 + (2 * 3))"},
+		{"1*2 + 3", "((1 * 2) + 3)"},
+		{"a - b - c", "((a - b) - c)"},
+		{"a / b / c", "((a / b) / c)"},
+		{"a / b * c", "((a / b) * c)"},
+		{"(a + b)*c", "((a + b) * c)"},
+		{"2^3^2", "(2 ^ (3 ^ 2))"},
+		{"-2^2", "(-(2 ^ 2))"},
+		{"2^-1", "(2 ^ (-1))"},
+		{"-a*b", "((-a) * b)"},
+		{"a*-b", "(a * (-b))"},
+		{"--a", "(-(-a))"},
+		{"+a", "a"},
+		{"a^2*b", "((a ^ 2) * b)"},
+		{"4*pi^2*L/T^2", "(((4 * (pi ^ 2)) * L) / (T ^ 2))"},
+		{"((x))", "x"},
+	}
+	for _, tt := range tests {
+		e, err := Parse(tt.src)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", tt.src, err)
+			continue
+		}
+		if got := e.root.String(); got != tt.want {
+			t.Errorf("Parse(%q) = %s, want %s", tt.src, got, tt.want)
+		}
+	}
+}
+
+func TestParseValues(t *testing.T) {
+	tests := []struct {
+		src  string
+		want float64
+	}{
+		{"-2^2", -4},
+		{"2^3^2", 512},
+		{"2^-1", 0.5},
+		{"(-2)^2", 4},
+		{"8/2/2", 2},
+		{"1 - 2 + 3", 2},
+	}
+	for _, tt := range tests {
+		if got := evalString(t, tt.src, nil); got != tt.want {
+			t.Errorf("%s = %g, want %g", tt.src, got, tt.want)
+		}
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	for _, src := range []string{"", "   ", "1 +", "(1 + 2", "1 + 2)", "*2", "()", "2 3", "a ^"} {
+		if _, err := Parse(src); err == nil {
+			t.Errorf("Parse(%q): no error", src)
+		}
+	}
+}
