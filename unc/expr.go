@@ -241,6 +241,9 @@ func (p *parser) atom() (node, error) {
 	case t.kind == tokNum:
 		return &numNode{val: t.num}, nil
 	case t.kind == tokName:
+		if t.text == "log" {
+			return nil, fmt.Errorf("log at position %d is ambiguous, use ln or log10", t.pos)
+		}
 		if _, ok := funcs[t.text]; ok && p.isOp("(") {
 			p.next()
 			x, err := p.group()

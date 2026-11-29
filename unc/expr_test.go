@@ -159,6 +159,19 @@ func TestParseValues(t *testing.T) {
 	}
 }
 
+func TestParseRejectsLog(t *testing.T) {
+	for _, src := range []string{"log(10)", "2*log(x)", "log"} {
+		_, err := Parse(src)
+		if err == nil {
+			t.Errorf("Parse(%q): no error", src)
+			continue
+		}
+		if !strings.Contains(err.Error(), "ln or log10") {
+			t.Errorf("Parse(%q): %v, want a hint about ln or log10", src, err)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	for _, src := range []string{"", "   ", "1 +", "(1 + 2", "1 + 2)", "*2", "()", "2 3", "a ^"} {
 		if _, err := Parse(src); err == nil {
