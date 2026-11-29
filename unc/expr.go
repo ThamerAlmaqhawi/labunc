@@ -86,3 +86,168 @@ func scanNumber(rs []rune, i int) int {
 func isDigit(r rune) bool {
 	return r >= '0' && r <= '9'
 }
+
+type node interface {
+	String() string
+}
+
+type numNode struct {
+	val float64
+}
+
+type varNode struct {
+	name string
+}
+
+type negNode struct {
+	x node
+}
+
+type binNode struct {
+	op   byte
+	x, y node
+}
+
+func (n *numNode) String() string { return strconv.FormatFloat(n.val, 'g', -1, 64) }
+func (n *varNode) String() string { return n.name }
+func (n *negNode) String() string { return "(-" + n.x.String() + ")" }
+func (n *binNode) String() string {
+	return "(" + n.x.String() + " " + string(n.op) + " " + n.y.String() + ")"
+}
+
+// Expr is a parsed formula.
+type Expr struct {
+	root node
+}
+
+func Parse(src string) (*Expr, error) {
+	toks, err := lex(src)
+	if err != nil {
+		return nil, err
+	}
+	p := &parser{toks: toks}
+	if p.peek().kind == tokEOF {
+		return nil, fmt.Errorf("empty formula")
+	}
+	root, err := p.expr()
+	if err != nil {
+		return nil, err
+	}
+	if t := p.peek(); t.kind != tokEOF {
+		return nil, fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
+	}
+	return &Expr{root: root}, nil
+}
+
+// expr  = term {("+" | "-") term}
+// term  = unary {("*" | "/") unary}
+// unary = ("-" | "+") unary | power
+// power = atom ["^" unary]    so -2^2 = -4 and 2^3^2 = 2^9
+// atom  = number | name | "(" expr ")"
+type parser struct {
+	toks []token
+	i    int
+}
+
+func (p *parser) peek() token {
+	return p.toks[p.i]
+}
+
+func (p *parser) next() token {
+	t := p.toks[p.i]
+	if t.kind != tokEOF {
+		p.i++
+	}
+	return t
+}
+
+func (p *parser) isOp(op string) bool {
+	t := p.peek()
+	return t.kind == tokOp && t.text == op
+}
+
+func (p *parser) expr() (node, error) {
+	x, err := p.term()
+	if err != nil {
+		return nil, err
+	}
+	for p.isOp("+") || p.isOp("-") {
+		op := p.next().text[0]
+		y, err := p.term()
+		if err != nil {
+			return nil, err
+		}
+		x = &binNode{op: op, x: x, y: y}
+	}
+	return x, nil
+}
+
+func (p *parser) term() (node, error) {
+	x, err := p.unary()
+	if err != nil {
+		return nil, err
+	}
+	for p.isOp("*") || p.isOp("/") {
+		op := p.next().text[0]
+		y, err := p.unary()
+		if err != nil {
+			return nil, err
+		}
+		x = &binNode{op: op, x: x, y: y}
+	}
+	return x, nil
+}
+
+func (p *parser) unary() (node, error) {
+	if p.isOp("-") || p.isOp("+") {
+		neg := p.next().text == "-"
+		x, err := p.unary()
+		if err != nil {
+			return nil, err
+		}
+		if neg {
+			return &negNode{x: x}, nil
+		}
+		return x, nil
+	}
+	return p.power()
+}
+
+func (p *parser) power() (node, error) {
+	x, err := p.atom()
+	if err != nil {
+		return nil, err
+	}
+	if p.isOp("^") {
+		p.next()
+		y, err := p.unary()
+		if err != nil {
+			return nil, err
+		}
+		return &binNode{op: '^', x: x, y: y}, nil
+	}
+	return x, nil
+}
+
+func (p *parser) atom() (node, error) {
+	t := p.next()
+	switch {
+	case t.kind == tokNum:
+		return &numNode{val: t.num}, nil
+	case t.kind == tokName:
+		return &varNode{name: t.text}, nil
+	case t.kind == tokOp && t.text == "(":
+		x, err := p.expr()
+		if err != nil {
+			return nil, err
+		}
+		if !p.isOp(")") {
+			return nil, fmt.Errorf("expected ) at position %d", p.peek().pos)
+		}
+		p.next()
+		return x, nil
+	case t.kind == tokEOF:
+		return nil, fmt.Errorf("formula ends too early")
+	}
+	return nil, fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
+}
