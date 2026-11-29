@@ -10,7 +10,7 @@ var constants = map[string]float64{
 	"e":  math.E,
 }
 
-// trig functions work in radians
+// sin, cos, ... work in radians, the versions ending in d in degrees
 var funcs = map[string]func(float64) float64{
 	"sqrt":  math.Sqrt,
 	"exp":   math.Exp,
@@ -23,7 +23,15 @@ var funcs = map[string]func(float64) float64{
 	"asin":  math.Asin,
 	"acos":  math.Acos,
 	"atan":  math.Atan,
+	"sind":  func(x float64) float64 { return math.Sin(x * deg) },
+	"cosd":  func(x float64) float64 { return math.Cos(x * deg) },
+	"tand":  func(x float64) float64 { return math.Tan(x * deg) },
+	"asind": func(x float64) float64 { return math.Asin(x) / deg },
+	"acosd": func(x float64) float64 { return math.Acos(x) / deg },
+	"atand": func(x float64) float64 { return math.Atan(x) / deg },
 }
+
+const deg = math.Pi / 180
 
 // Eval computes the formula for the given values. A value named pi or e
 // is used instead of the constant.

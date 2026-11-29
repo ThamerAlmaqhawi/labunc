@@ -87,6 +87,28 @@ func TestEvalFunctions(t *testing.T) {
 	}
 }
 
+func TestEvalDegrees(t *testing.T) {
+	tests := []struct {
+		src  string
+		want float64
+	}{
+		{"sind(30)", 0.5},
+		{"cosd(60)", 0.5},
+		{"tand(45)", 1},
+		{"sind(90)", 1},
+		{"asind(0.5)", 30},
+		{"acosd(0.5)", 60},
+		{"atand(1)", 45},
+		{"cosd(180)", -1},
+	}
+	for _, tt := range tests {
+		got := evalString(t, tt.src, nil)
+		if math.Abs(got-tt.want) > 1e-12*math.Max(1, math.Abs(tt.want)) {
+			t.Errorf("%s = %g, want %g", tt.src, got, tt.want)
+		}
+	}
+}
+
 func TestParseFunction(t *testing.T) {
 	e, err := Parse("sin(x)^2 + 1")
 	if err != nil {
