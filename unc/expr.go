@@ -108,12 +108,18 @@ type binNode struct {
 	x, y node
 }
 
+type funcNode struct {
+	name string
+	x    node
+}
+
 func (n *numNode) String() string { return strconv.FormatFloat(n.val, 'g', -1, 64) }
 func (n *varNode) String() string { return n.name }
 func (n *negNode) String() string { return "(-" + n.x.String() + ")" }
 func (n *binNode) String() string {
 	return "(" + n.x.String() + " " + string(n.op) + " " + n.y.String() + ")"
 }
+func (n *funcNode) String() string { return n.name + "(" + n.x.String() + ")" }
 
 // Expr is a parsed formula.
 type Expr struct {
@@ -143,7 +149,7 @@ func Parse(src string) (*Expr, error) {
 // term  = unary {("*" | "/") unary}
 // unary = ("-" | "+") unary | power
 // power = atom ["^" unary]    so -2^2 = -4 and 2^3^2 = 2^9
-// atom  = number | name | "(" expr ")"
+// atom  = number | name | func "(" expr ")" | "(" expr ")"
 type parser struct {
 	toks []token
 	i    int
@@ -235,19 +241,32 @@ func (p *parser) atom() (node, error) {
 	case t.kind == tokNum:
 		return &numNode{val: t.num}, nil
 	case t.kind == tokName:
+		if _, ok := funcs[t.text]; ok && p.isOp("(") {
+			p.next()
+			x, err := p.group()
+			if err != nil {
+				return nil, err
+			}
+			return &funcNode{name: t.text, x: x}, nil
+		}
 		return &varNode{name: t.text}, nil
 	case t.kind == tokOp && t.text == "(":
-		x, err := p.expr()
-		if err != nil {
-			return nil, err
-		}
-		if !p.isOp(")") {
-			return nil, fmt.Errorf("expected ) at position %d", p.peek().pos)
-		}
-		p.next()
-		return x, nil
+		return p.group()
 	case t.kind == tokEOF:
 		return nil, fmt.Errorf("formula ends too early")
 	}
 	return nil, fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
+}
+
+// group parses the rest of a bracket after the opening "(".
+func (p *parser) group() (node, error) {
+	x, err := p.expr()
+	if err != nil {
+		return nil, err
+	}
+	if !p.isOp(")") {
+		return nil, fmt.Errorf("expected ) at position %d", p.peek().pos)
+	}
+	p.next()
+	return x, nil
 }

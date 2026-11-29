@@ -57,3 +57,42 @@ func TestEvalMissingValue(t *testing.T) {
 		t.Error("expected an error for missing b")
 	}
 }
+
+func TestEvalFunctions(t *testing.T) {
+	vals := map[string]float64{"x": 0.5, "theta": math.Pi / 6}
+	tests := []struct {
+		src  string
+		want float64
+	}{
+		{"sqrt(16)", 4},
+		{"exp(0)", 1},
+		{"ln(e^2)", 2},
+		{"log10(1000)", 3},
+		{"abs(-2.5)", 2.5},
+		{"sin(theta)", 0.5},
+		{"cos(0)", 1},
+		{"tan(pi/4)", 1},
+		{"asin(x)", math.Pi / 6},
+		{"acos(x)", math.Pi / 3},
+		{"atan(1)", math.Pi / 4},
+		{"2*sin(theta)^2", 0.5},
+		{"-sqrt(4)", -2},
+		{"sqrt(sqrt(16))", 2},
+	}
+	for _, tt := range tests {
+		got := evalString(t, tt.src, vals)
+		if math.Abs(got-tt.want) > 1e-12 {
+			t.Errorf("%s = %g, want %g", tt.src, got, tt.want)
+		}
+	}
+}
+
+func TestParseFunction(t *testing.T) {
+	e, err := Parse("sin(x)^2 + 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.root.String(), "((sin(x) ^ 2) + 1)"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
