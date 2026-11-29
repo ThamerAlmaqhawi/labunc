@@ -173,9 +173,44 @@ func TestParseRejectsLog(t *testing.T) {
 }
 
 func TestParseErrors(t *testing.T) {
-	for _, src := range []string{"", "   ", "1 +", "(1 + 2", "1 + 2)", "*2", "()", "2 3", "a ^"} {
-		if _, err := Parse(src); err == nil {
-			t.Errorf("Parse(%q): no error", src)
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"", "empty formula"},
+		{"   ", "empty formula"},
+		{"1 +", `missing value after "+" at position 3`},
+		{"a ^", `missing value after "^" at position 3`},
+		{"(1 + 2", "missing ) for the bracket at position 1"},
+		{"sqrt((x+1)", "missing ) for the bracket at position 5"},
+		{"1 + 2)", "unmatched ) at position 6"},
+		{"*2", `unexpected "*" at position 1`},
+		{"()", `unexpected ")" at position 2`},
+		{"2 3", `missing operator before "3" at position 3 (use * to multiply)`},
+		{"2*L*2pi", `missing operator before "pi" at position 6 (use * to multiply)`},
+		{"(a+b)(a-b)", `missing operator before "(" at position 6 (use * to multiply)`},
+		{"(2 x)", `missing operator before "x" at position 4 (use * to multiply)`},
+		{"2 * sin x", "sin at position 5 needs brackets"},
+		{"sqrt", "sqrt at position 1 needs brackets"},
+		{"foo(x)", `unknown function "foo" at position 1`},
+		{"1 # 2", `unexpected '#' at position 3`},
+	}
+	for _, tt := range tests {
+		_, err := Parse(tt.src)
+		if err == nil {
+			t.Errorf("Parse(%q): no error", tt.src)
+			continue
 		}
+		if err.Error() != tt.want {
+			t.Errorf("Parse(%q): %q, want %q", tt.src, err, tt.want)
+		}
+	}
+}
+
+func TestParseErrorPositionsCountCharacters(t *testing.T) {
+	_, err := Parse("θ + 2 φ")
+	want := `missing operator before "φ" at position 7 (use * to multiply)`
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }

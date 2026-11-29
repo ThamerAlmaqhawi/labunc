@@ -140,7 +140,7 @@ func Parse(src string) (*Expr, error) {
 		return nil, err
 	}
 	if t := p.peek(); t.kind != tokEOF {
-		return nil, fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
+		return nil, extraToken(t)
 	}
 	return &Expr{root: root}, nil
 }
@@ -244,32 +244,55 @@ func (p *parser) atom() (node, error) {
 		if t.text == "log" {
 			return nil, fmt.Errorf("log at position %d is ambiguous, use ln or log10", t.pos)
 		}
-		if _, ok := funcs[t.text]; ok && p.isOp("(") {
-			p.next()
-			x, err := p.group()
+		_, isFunc := funcs[t.text]
+		if p.isOp("(") {
+			if !isFunc {
+				return nil, fmt.Errorf("unknown function %q at position %d", t.text, t.pos)
+			}
+			open := p.next()
+			x, err := p.group(open)
 			if err != nil {
 				return nil, err
 			}
 			return &funcNode{name: t.text, x: x}, nil
 		}
+		if isFunc {
+			return nil, fmt.Errorf("%s at position %d needs brackets", t.text, t.pos)
+		}
 		return &varNode{name: t.text}, nil
 	case t.kind == tokOp && t.text == "(":
-		return p.group()
+		return p.group(t)
 	case t.kind == tokEOF:
-		return nil, fmt.Errorf("formula ends too early")
+		prev := p.toks[p.i-1]
+		return nil, fmt.Errorf("missing value after %q at position %d", prev.text, prev.pos)
 	}
 	return nil, fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
 }
 
 // group parses the rest of a bracket after the opening "(".
-func (p *parser) group() (node, error) {
+func (p *parser) group(open token) (node, error) {
 	x, err := p.expr()
 	if err != nil {
 		return nil, err
 	}
+	t := p.peek()
+	if t.kind == tokEOF {
+		return nil, fmt.Errorf("missing ) for the bracket at position %d", open.pos)
+	}
 	if !p.isOp(")") {
-		return nil, fmt.Errorf("expected ) at position %d", p.peek().pos)
+		return nil, extraToken(t)
 	}
 	p.next()
 	return x, nil
+}
+
+// extraToken explains a token that cannot follow a complete expression.
+func extraToken(t token) error {
+	if t.kind == tokNum || t.kind == tokName || (t.kind == tokOp && t.text == "(") {
+		return fmt.Errorf("missing operator before %q at position %d (use * to multiply)", t.text, t.pos)
+	}
+	if t.kind == tokOp && t.text == ")" {
+		return fmt.Errorf("unmatched ) at position %d", t.pos)
+	}
+	return fmt.Errorf("unexpected %q at position %d", t.text, t.pos)
 }
