@@ -1,0 +1,59 @@
+package unc
+
+import (
+	"math"
+	"testing"
+)
+
+func evalString(t *testing.T, src string, vals map[string]float64) float64 {
+	t.Helper()
+	e, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", src, err)
+	}
+	v, err := e.Eval(vals)
+	if err != nil {
+		t.Fatalf("Eval(%q): %v", src, err)
+	}
+	return v
+}
+
+func TestEval(t *testing.T) {
+	vals := map[string]float64{"L": 1.2, "T": 2.2, "x": 3}
+	tests := []struct {
+		src  string
+		want float64
+	}{
+		{"1 + 2*3", 7},
+		{"(1 + 2)*3", 9},
+		{"10/4", 2.5},
+		{"x - 1 - 1", 1},
+		{"2^-1", 0.5},
+		{"x^2", 9},
+		{"4*pi^2*L/T^2", 4 * math.Pi * math.Pi * 1.2 / (2.2 * 2.2)},
+		{"e", math.E},
+	}
+	for _, tt := range tests {
+		got := evalString(t, tt.src, vals)
+		if math.Abs(got-tt.want) > 1e-12*math.Max(1, math.Abs(tt.want)) {
+			t.Errorf("%s = %g, want %g", tt.src, got, tt.want)
+		}
+	}
+}
+
+func TestEvalValueWinsOverConstant(t *testing.T) {
+	got := evalString(t, "2*e", map[string]float64{"e": 1.5})
+	if got != 3 {
+		t.Errorf("2*e with e=1.5 = %g, want 3", got)
+	}
+}
+
+func TestEvalMissingValue(t *testing.T) {
+	e, err := Parse("a + b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Eval(map[string]float64{"a": 1}); err == nil {
+		t.Error("expected an error for missing b")
+	}
+}
