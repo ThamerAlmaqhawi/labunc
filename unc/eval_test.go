@@ -2,6 +2,7 @@ package unc
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -236,5 +237,147 @@ func TestGradMissingValue(t *testing.T) {
 	}
 	if _, _, err := e.Grad(map[string]float64{"a": 1}, []string{"a", "b"}); err == nil {
 		t.Error("expected an error for missing b")
+	}
+}
+
+func propagate(t *testing.T, src string, vals map[string]Measurement) (Result, error) {
+	t.Helper()
+	e, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", src, err)
+	}
+	return e.Propagate(vals)
+}
+
+func TestPropagatePendulum(t *testing.T) {
+	r, err := propagate(t, "g = 4*pi^2*L/T^2", map[string]Measurement{
+		"L": {1.200, 0.005},
+		"T": {2.20, 0.02},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(r.Value-9.788037) > 1e-6 || math.Abs(r.Unc-0.182578) > 1e-6 {
+		t.Errorf("g = %g ± %g, want 9.788037 ± 0.182578", r.Value, r.Unc)
+	}
+	if len(r.Terms) != 2 || r.Terms[0].Name != "T" || r.Terms[1].Name != "L" {
+		t.Fatalf("terms = %+v, want T then L", r.Terms)
+	}
+	if math.Abs(r.Terms[0].Share-0.950) > 5e-4 || math.Abs(r.Terms[1].Share-0.050) > 5e-4 {
+		t.Errorf("shares = %.4f, %.4f, want 0.950, 0.050", r.Terms[0].Share, r.Terms[1].Share)
+	}
+	if want := -2 * r.Value / 2.20; math.Abs(r.Terms[0].Deriv-want) > 1e-9 {
+		t.Errorf("dg/dT = %g, want %g", r.Terms[0].Deriv, want)
+	}
+}
+
+func TestPropagateSharesAddToOne(t *testing.T) {
+	tests := []struct {
+		src  string
+		vals map[string]Measurement
+	}{
+		{"a + b + c", map[string]Measurement{"a": {1, 0.1}, "b": {2, 0.3}, "c": {3, 0.2}}},
+		{"x*y/z", map[string]Measurement{"x": {2, 0.01}, "y": {5, 0.5}, "z": {0.3, 0.02}}},
+		{"n*sind(t)", map[string]Measurement{"n": {1.5, 0.01}, "t": {30, 1}, "k": {7, 1}}},
+		{"sqrt(a^2 + b^2)", map[string]Measurement{"a": {3, 0.1}, "b": {4, 0.1}}},
+	}
+	for _, tt := range tests {
+		r, err := propagate(t, tt.src, tt.vals)
+		if err != nil {
+			t.Errorf("%s: %v", tt.src, err)
+			continue
+		}
+		var sum, variance float64
+		for i, term := range r.Terms {
+			sum += term.Share
+			variance += term.Contrib * term.Contrib
+			if i > 0 && term.Contrib > r.Terms[i-1].Contrib {
+				t.Errorf("%s: terms not sorted: %+v", tt.src, r.Terms)
+			}
+		}
+		if math.Abs(sum-1) > 1e-12 {
+			t.Errorf("%s: shares add to %g", tt.src, sum)
+		}
+		if math.Abs(math.Sqrt(variance)-r.Unc) > 1e-12 {
+			t.Errorf("%s: unc %g does not match the terms", tt.src, r.Unc)
+		}
+	}
+}
+
+func TestPropagateSum(t *testing.T) {
+	r, err := propagate(t, "a + b", map[string]Measurement{"a": {1, 0.3}, "b": {2, 0.4}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Value != 3 || math.Abs(r.Unc-0.5) > 1e-15 {
+		t.Errorf("a + b = %g ± %g, want 3 ± 0.5", r.Value, r.Unc)
+	}
+}
+
+func TestPropagateExact(t *testing.T) {
+	r, err := propagate(t, "2*x + y", map[string]Measurement{"x": {1, 0}, "y": {2, 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Value != 4 || r.Unc != 0 {
+		t.Errorf("got %g ± %g, want 4 ± 0", r.Value, r.Unc)
+	}
+	for _, term := range r.Terms {
+		if term.Share != 0 || term.Contrib != 0 {
+			t.Errorf("exact term %+v should not contribute", term)
+		}
+	}
+}
+
+func TestPropagateConstants(t *testing.T) {
+	r, err := propagate(t, "pi*d", map[string]Measurement{"d": {2, 0.1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Terms) != 1 || r.Terms[0].Name != "d" {
+		t.Errorf("terms = %+v, want only d", r.Terms)
+	}
+
+	r, err = propagate(t, "2*e", map[string]Measurement{"e": {1.5, 0.1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Value != 3 || math.Abs(r.Unc-0.2) > 1e-15 {
+		t.Errorf("2*e with e = 1.5 ± 0.1 gives %g ± %g, want 3 ± 0.2", r.Value, r.Unc)
+	}
+}
+
+func TestPropagateErrors(t *testing.T) {
+	tests := []struct {
+		src  string
+		vals map[string]Measurement
+		want string
+	}{
+		{"a*b + c", map[string]Measurement{"b": {1, 0.1}}, "no value for a, c"},
+		{"1/x", map[string]Measurement{"x": {0, 0.1}}, "not a finite number"},
+		{"sqrt(x)", map[string]Measurement{"x": {-1, 0.1}}, "not a finite number"},
+		{"sqrt(x)", map[string]Measurement{"x": {0, 0.1}}, "derivative with respect to x is infinite at x = 0"},
+		{"asin(x)", map[string]Measurement{"x": {1, 0.01}}, "infinite"},
+		{"x^y", map[string]Measurement{"x": {-2, 0.1}, "y": {2, 0.1}}, "undefined"},
+	}
+	for _, tt := range tests {
+		r, err := propagate(t, tt.src, tt.vals)
+		if err == nil {
+			t.Errorf("%s: got %+v, want an error", tt.src, r)
+			continue
+		}
+		if !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: error %q, want it to mention %q", tt.src, err, tt.want)
+		}
+	}
+}
+
+func TestPropagateInfiniteDerivativeWithoutUncertainty(t *testing.T) {
+	r, err := propagate(t, "sqrt(x) + y", map[string]Measurement{"x": {0, 0}, "y": {1, 0.1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Value != 1 || math.Abs(r.Unc-0.1) > 1e-15 {
+		t.Errorf("got %g ± %g, want 1 ± 0.1", r.Value, r.Unc)
 	}
 }
