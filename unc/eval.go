@@ -3,6 +3,8 @@ package unc
 import (
 	"fmt"
 	"math"
+	"sort"
+	"strings"
 )
 
 var constants = map[string]float64{
@@ -194,4 +196,85 @@ func binary(op byte, x, y dual) dual {
 		return dual{v, lin(dx, x.d, dy, y.d)}
 	}
 	panic("unknown operator " + string(op))
+}
+
+// Term is the part of the uncertainty that comes from one variable.
+type Term struct {
+	Name    string
+	Value   float64
+	Unc     float64
+	Deriv   float64
+	Contrib float64 // |Deriv| * Unc
+	Share   float64 // fraction of the total variance
+}
+
+// Result is a propagated value. Terms are sorted by contribution,
+// largest first.
+type Result struct {
+	Value float64
+	Unc   float64
+	Terms []Term
+}
+
+// Propagate computes the formula and its first order uncertainty,
+// treating the measurements as independent.
+func (e *Expr) Propagate(vals map[string]Measurement) (Result, error) {
+	names, missing := e.variables(vals)
+	if len(missing) > 0 {
+		return Result{}, fmt.Errorf("no value for %s", strings.Join(missing, ", "))
+	}
+	x := make(map[string]float64, len(vals))
+	for name, m := range vals {
+		x[name] = m.Value
+	}
+	v, grad, err := e.Grad(x, names)
+	if err != nil {
+		return Result{}, err
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return Result{}, fmt.Errorf("the result is %g, not a finite number", v)
+	}
+
+	r := Result{Value: v, Terms: make([]Term, len(names))}
+	var variance float64
+	for i, name := range names {
+		m := vals[name]
+		t := Term{Name: name, Value: m.Value, Unc: m.Unc, Deriv: grad[i]}
+		if m.Unc > 0 {
+			if math.IsInf(t.Deriv, 0) || math.IsNaN(t.Deriv) {
+				what := "infinite"
+				if math.IsNaN(t.Deriv) {
+					what = "undefined"
+				}
+				return Result{}, fmt.Errorf("the derivative with respect to %s is %s at %s = %g", name, what, name, m.Value)
+			}
+			t.Contrib = math.Abs(t.Deriv) * m.Unc
+		}
+		variance += t.Contrib * t.Contrib
+		r.Terms[i] = t
+	}
+	r.Unc = math.Sqrt(variance)
+	if variance > 0 {
+		for i := range r.Terms {
+			c := r.Terms[i].Contrib
+			r.Terms[i].Share = c * c / variance
+		}
+	}
+	sort.SliceStable(r.Terms, func(i, j int) bool {
+		return r.Terms[i].Contrib > r.Terms[j].Contrib
+	})
+	return r, nil
+}
+
+// variables returns the names in the formula that need a value and the
+// ones that are missing. pi and e only count when a value is given.
+func (e *Expr) variables(vals map[string]Measurement) (names, missing []string) {
+	for _, name := range e.Idents() {
+		if _, ok := vals[name]; ok {
+			names = append(names, name)
+		} else if _, ok := constants[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	return names, missing
 }
