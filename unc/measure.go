@@ -15,11 +15,15 @@ type Measurement struct {
 }
 
 // ParseMeasurement reads values like 1.200, 1.200+-0.005, 1.200±0.005,
-// 1.200+/-0.005 and 1.200+-0.4%.
+// 1.200+/-0.005, 1.200+-0.4% and the concise forms 1.200(5) and
+// 6.67430(15)e-11.
 func ParseMeasurement(s string) (Measurement, error) {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "−", "-"))
 	if s == "" {
 		return Measurement{}, fmt.Errorf("empty value")
+	}
+	if strings.ContainsAny(s, "()") {
+		return parseConcise(s)
 	}
 	vs, us, hasUnc := cutPlusMinus(s)
 	v, err := parseNumber(vs)
@@ -43,6 +47,45 @@ func ParseMeasurement(s string) (Measurement, error) {
 	}
 	m.Unc = u
 	return m, nil
+}
+
+// parseConcise reads 1.200(5) as 1.200 ± 0.005: the digits in brackets
+// are the uncertainty in the last digits of the value.
+func parseConcise(s string) (Measurement, error) {
+	open := strings.IndexByte(s, '(')
+	end := strings.IndexByte(s, ')')
+	if open < 0 || end < open || strings.Count(s, "(") > 1 || strings.Count(s, ")") > 1 {
+		return Measurement{}, fmt.Errorf("bad value %q", s)
+	}
+	mant := strings.TrimSpace(s[:open])
+	digits := s[open+1 : end]
+	exp := strings.TrimSpace(s[end+1:])
+
+	if strings.ContainsAny(mant, "eE") || (exp != "" && exp[0] != 'e' && exp[0] != 'E') {
+		return Measurement{}, fmt.Errorf("bad value %q, write it like 6.67430(15)e-11", s)
+	}
+	v, err := parseNumber(mant + exp)
+	if err != nil {
+		return Measurement{}, fmt.Errorf("bad value %q", s)
+	}
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return Measurement{}, fmt.Errorf("bad uncertainty in %q, expected digits in the brackets", s)
+	}
+
+	shift := 0
+	if exp != "" {
+		if shift, err = strconv.Atoi(exp[1:]); err != nil {
+			return Measurement{}, fmt.Errorf("bad exponent in %q", s)
+		}
+	}
+	if _, frac, ok := strings.Cut(mant, "."); ok {
+		shift -= len(frac)
+	}
+	u, err := parseNumber(digits + "e" + strconv.Itoa(shift))
+	if err != nil {
+		return Measurement{}, fmt.Errorf("bad uncertainty in %q", s)
+	}
+	return Measurement{Value: v, Unc: u}, nil
 }
 
 func cutPlusMinus(s string) (string, string, bool) {
