@@ -13,6 +13,7 @@ const (
 	Auto Rule = iota // 2 digits if the leading digit is 1, otherwise 1
 	OneDigit
 	TwoDigits
+	PDG // the Particle Data Group rule, from the first three digits
 )
 
 // RoundUnc rounds an uncertainty with the given rule. It also returns the
@@ -30,6 +31,15 @@ func RoundUnc(u float64, rule Rule) (float64, int) {
 		}
 	case TwoDigits:
 		n = 2
+	case PDG:
+		lead, _ := strconv.Atoi((digits + "00")[:3])
+		switch {
+		case lead <= 354:
+			n = 2
+		case lead >= 950:
+			// 950 to 999 goes up to 1000 with two digits: 0.0987 gives 0.10
+			return shift(1, exp+1), exp
+		}
 	}
 	place := exp - n + 1
 	r := math.Round(shift(u, -place))
