@@ -274,3 +274,53 @@ func TestIdents(t *testing.T) {
 		}
 	}
 }
+
+func TestLexSymbols(t *testing.T) {
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"2**3", "2 ^ 3"},
+		{"a * *b", "a * * b"},
+		{"2*π*r", "2 * pi * r"},
+		{"πr^2", "pi r ^ 2"},
+		{"a×b·c⋅d", "a * b * c * d"},
+		{"−x", "- x"},
+	}
+	for _, tt := range tests {
+		toks, err := lex(tt.src)
+		if err != nil {
+			t.Errorf("lex(%q): %v", tt.src, err)
+			continue
+		}
+		if got := strings.Join(tokenTexts(toks), " "); got != tt.want {
+			t.Errorf("lex(%q) = %q, want %q", tt.src, got, tt.want)
+		}
+	}
+}
+
+func TestParseSymbols(t *testing.T) {
+	vals := map[string]float64{"r": 2}
+	tests := []struct {
+		src  string
+		want float64
+	}{
+		{"2**3**2", 512},
+		{"−2**2", -4},
+		{"2 ** −1", 0.5},
+		{"3 × 4", 12},
+		{"3·r", 6},
+		{"π/π", 1},
+		{"r − 1", 1},
+	}
+	for _, tt := range tests {
+		if got := evalString(t, tt.src, vals); got != tt.want {
+			t.Errorf("%s = %g, want %g", tt.src, got, tt.want)
+		}
+	}
+	_, err := Parse("2πr")
+	want := `missing operator before "pi" at position 2 (use * to multiply)`
+	if err == nil || err.Error() != want {
+		t.Errorf("Parse(2πr): %v, want %q", err, want)
+	}
+}

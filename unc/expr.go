@@ -42,20 +42,36 @@ func lex(src string) ([]token, error) {
 				return nil, fmt.Errorf("bad number %q at position %d", text, start+1)
 			}
 			toks = append(toks, token{kind: tokNum, text: text, num: v, pos: start + 1})
+		case r == 'π':
+			i++
+			toks = append(toks, token{kind: tokName, text: "pi", pos: start + 1})
 		case unicode.IsLetter(r) || r == '_':
-			for i < len(rs) && (unicode.IsLetter(rs[i]) || isDigit(rs[i]) || rs[i] == '_') {
+			for i < len(rs) && rs[i] != 'π' && (unicode.IsLetter(rs[i]) || isDigit(rs[i]) || rs[i] == '_') {
 				i++
 			}
 			toks = append(toks, token{kind: tokName, text: string(rs[start:i]), pos: start + 1})
+		case r == '*' && i+1 < len(rs) && rs[i+1] == '*':
+			i += 2
+			toks = append(toks, token{kind: tokOp, text: "^", pos: start + 1})
 		case strings.ContainsRune("+-*/^()=", r):
 			i++
 			toks = append(toks, token{kind: tokOp, text: string(r), pos: start + 1})
+		case opAliases[r] != "":
+			i++
+			toks = append(toks, token{kind: tokOp, text: opAliases[r], pos: start + 1})
 		default:
 			return nil, fmt.Errorf("unexpected %q at position %d", r, start+1)
 		}
 	}
 	toks = append(toks, token{kind: tokEOF, pos: len(rs) + 1})
 	return toks, nil
+}
+
+var opAliases = map[rune]string{
+	'×': "*",
+	'·': "*",
+	'⋅': "*",
+	'−': "-",
 }
 
 // "2e" is the number 2 followed by the name e, not an exponent.
