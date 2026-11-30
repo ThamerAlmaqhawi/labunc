@@ -214,3 +214,63 @@ func TestParseErrorPositionsCountCharacters(t *testing.T) {
 		t.Errorf("got %v, want %q", err, want)
 	}
 }
+
+func TestParseName(t *testing.T) {
+	tests := []struct {
+		src, name, root string
+	}{
+		{"g = 4*pi^2*L/T^2", "g", "(((4 * (pi ^ 2)) * L) / (T ^ 2))"},
+		{"v=d/t", "v", "(d / t)"},
+		{"  x_0 = a", "x_0", "a"},
+		{"d/t", "", "(d / t)"},
+	}
+	for _, tt := range tests {
+		e, err := Parse(tt.src)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", tt.src, err)
+			continue
+		}
+		if e.Name != tt.name || e.root.String() != tt.root {
+			t.Errorf("Parse(%q) = %q, %s; want %q, %s", tt.src, e.Name, e.root, tt.name, tt.root)
+		}
+	}
+}
+
+func TestParseNameErrors(t *testing.T) {
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"g =", "nothing after = at position 3"},
+		{"= x", `unexpected "=" at position 1`},
+		{"a = b = c", `unexpected "=" at position 7`},
+		{"2 = x", `unexpected "=" at position 3`},
+	}
+	for _, tt := range tests {
+		_, err := Parse(tt.src)
+		if err == nil || err.Error() != tt.want {
+			t.Errorf("Parse(%q): %v, want %q", tt.src, err, tt.want)
+		}
+	}
+}
+
+func TestIdents(t *testing.T) {
+	tests := []struct {
+		src  string
+		want string
+	}{
+		{"g = 4*pi^2*L/T^2", "pi L T"},
+		{"a*b + b*a - a", "a b"},
+		{"sin(theta) + sqrt(x)", "theta x"},
+		{"2^10", ""},
+	}
+	for _, tt := range tests {
+		e, err := Parse(tt.src)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", tt.src, err)
+		}
+		if got := strings.Join(e.Idents(), " "); got != tt.want {
+			t.Errorf("Idents(%q) = %q, want %q", tt.src, got, tt.want)
+		}
+	}
+}

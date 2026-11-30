@@ -3,6 +3,7 @@ package unc
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode"
 )
 
@@ -46,7 +47,7 @@ func lex(src string) ([]token, error) {
 				i++
 			}
 			toks = append(toks, token{kind: tokName, text: string(rs[start:i]), pos: start + 1})
-		case r == '+' || r == '-' || r == '*' || r == '/' || r == '^' || r == '(' || r == ')':
+		case strings.ContainsRune("+-*/^()=", r):
 			i++
 			toks = append(toks, token{kind: tokOp, text: string(r), pos: start + 1})
 		default:
@@ -121,8 +122,9 @@ func (n *binNode) String() string {
 }
 func (n *funcNode) String() string { return n.name + "(" + n.x.String() + ")" }
 
-// Expr is a parsed formula.
+// Expr is a parsed formula. Name is set when the formula starts with "name =".
 type Expr struct {
+	Name string
 	root node
 }
 
@@ -131,18 +133,52 @@ func Parse(src string) (*Expr, error) {
 	if err != nil {
 		return nil, err
 	}
+	e := &Expr{}
 	p := &parser{toks: toks}
+	if len(toks) >= 3 && toks[0].kind == tokName && toks[1].kind == tokOp && toks[1].text == "=" {
+		e.Name = toks[0].text
+		p.i = 2
+		if p.peek().kind == tokEOF {
+			return nil, fmt.Errorf("nothing after = at position %d", toks[1].pos)
+		}
+	}
 	if p.peek().kind == tokEOF {
 		return nil, fmt.Errorf("empty formula")
 	}
-	root, err := p.expr()
+	e.root, err = p.expr()
 	if err != nil {
 		return nil, err
 	}
 	if t := p.peek(); t.kind != tokEOF {
 		return nil, extraToken(t)
 	}
-	return &Expr{root: root}, nil
+	return e, nil
+}
+
+// Idents returns the names used in the formula in order of first use,
+// including pi and e if they appear.
+func (e *Expr) Idents() []string {
+	var names []string
+	seen := map[string]bool{}
+	var walk func(n node)
+	walk = func(n node) {
+		switch n := n.(type) {
+		case *varNode:
+			if !seen[n.name] {
+				seen[n.name] = true
+				names = append(names, n.name)
+			}
+		case *negNode:
+			walk(n.x)
+		case *binNode:
+			walk(n.x)
+			walk(n.y)
+		case *funcNode:
+			walk(n.x)
+		}
+	}
+	walk(e.root)
+	return names
 }
 
 // expr  = term {("+" | "-") term}
