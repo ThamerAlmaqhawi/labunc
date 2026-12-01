@@ -126,6 +126,32 @@ func Format(v, u float64, rule Rule, style Style) string {
 	return "(" + vs + pm + us + ")e" + e
 }
 
+// Split rounds v and u like Format but returns them as two numbers for
+// separate CSV columns: Split(9.788, 0.1826, Auto) gives "9.79", "0.18".
+func Split(v, u float64, rule Rule) (string, string) {
+	if math.IsNaN(v) || math.IsInf(v, 0) || math.IsNaN(u) || math.IsInf(u, 0) {
+		return fmt.Sprint(v), fmt.Sprint(u)
+	}
+	if u == 0 {
+		return exact(v), "0"
+	}
+	ur, place := RoundUnc(math.Abs(u), rule)
+	return number(roundAt(v, place), place), number(ur, place)
+}
+
+// number writes x down to the given decimal place, in e notation when it
+// is very small or very large.
+func number(x float64, place int) string {
+	_, exp := mantissa(x)
+	if x == 0 {
+		exp = place
+	}
+	if exp > -4 && exp < 6 {
+		return fixed(x, place)
+	}
+	return fixed(shift(x, -exp), place-exp) + "e" + strconv.Itoa(exp)
+}
+
 func exact(v float64) string {
 	if v == 0 {
 		v = 0 // drops the sign of -0

@@ -58,6 +58,32 @@ func TestFormatExact(t *testing.T) {
 	}
 }
 
+func TestSplit(t *testing.T) {
+	tests := []struct {
+		v, u     float64
+		rule     Rule
+		val, unc string
+	}{
+		{9.788, 0.1826, Auto, "9.79", "0.18"},
+		{9.788, 0.1826, OneDigit, "9.8", "0.2"},
+		{9.8696, 0.198, Auto, "9.87", "0.20"},
+		{2.204, 0.0096, Auto, "2.20", "0.01"},
+		{12345, 312, Auto, "12300", "300"},
+		{6.67430e-11, 1.5e-15, Auto, "6.67430e-11", "1.5e-15"},
+		{1234567, 2, Auto, "1.234567e6", "2"},
+		{-0.001, 0.2, Auto, "0.0", "0.2"},
+		{0, 1.5e-15, Auto, "0e-16", "1.5e-15"},
+		{-9.788, -0.1826, Auto, "-9.79", "0.18"},
+		{9.81, 0, Auto, "9.81", "0"},
+	}
+	for _, tt := range tests {
+		val, unc := Split(tt.v, tt.u, tt.rule)
+		if val != tt.val || unc != tt.unc {
+			t.Errorf("Split(%g, %g, %d) = %q, %q, want %q, %q", tt.v, tt.u, tt.rule, val, unc, tt.val, tt.unc)
+		}
+	}
+}
+
 func TestRoundUnc(t *testing.T) {
 	tests := []struct {
 		u     float64
