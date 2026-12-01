@@ -62,7 +62,15 @@ func Format(v, u float64, rule Rule) string {
 		return exact(v)
 	}
 	ur, place := RoundUnc(math.Abs(u), rule)
-	return fixed(roundAt(v, place), place) + " ± " + fixed(ur, place)
+	vr := roundAt(v, place)
+	_, exp := mantissa(max(math.Abs(vr), ur))
+	if place <= 0 && exp > -4 && exp < 6 {
+		return fixed(vr, place) + " ± " + fixed(ur, place)
+	}
+	// shared exponent: (1.23 ± 0.03)e4
+	vs := fixed(shift(vr, -exp), place-exp)
+	us := fixed(shift(ur, -exp), place-exp)
+	return "(" + vs + " ± " + us + ")e" + strconv.Itoa(exp)
 }
 
 func exact(v float64) string {
