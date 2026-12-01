@@ -3,6 +3,7 @@ package unc
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -77,13 +78,12 @@ func RoundUnc(u float64, rule Rule) (float64, int) {
 		}
 	}
 	place := exp - n + 1
-	r := math.Round(shift(u, -place))
+	r := roundAt(u, place)
 	// 0.0096 rounds up to 0.010, keep one digit: 0.01
-	if r >= math.Pow10(n) {
-		r /= 10
+	if _, e := mantissa(r); e > exp {
 		place++
 	}
-	return shift(r, place), place
+	return r, place
 }
 
 // Format writes v ± u with u rounded by rule and v rounded to the same
@@ -113,7 +113,7 @@ func Format(v, u float64, rule Rule, style Style) string {
 	switch {
 	case style == Paren:
 		// the uncertainty as digits of the last places: 9.79(18)
-		s := vs + "(" + strconv.FormatFloat(math.Round(shift(ur, -place)), 'f', 0, 64) + ")"
+		s := vs + "(" + roundRat(ur, place).String() + ")"
 		if sci {
 			s += "e" + e
 		}
@@ -133,8 +133,34 @@ func exact(v float64) string {
 	return strconv.FormatFloat(v, 'g', 6, 64)
 }
 
+// roundAt rounds x to the given decimal place. It works on the shortest
+// decimal form of x, so halves go up: 2.675 to two decimals is 2.68.
 func roundAt(x float64, place int) float64 {
-	return shift(math.Round(shift(x, -place)), place)
+	f, _ := strconv.ParseFloat(roundRat(x, place).String()+"e"+strconv.Itoa(place), 64)
+	return f
+}
+
+// roundRat returns x / 10^place rounded half away from zero.
+func roundRat(x float64, place int) *big.Int {
+	r, _ := new(big.Rat).SetString(strconv.FormatFloat(x, 'g', -1, 64))
+	p := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(abs(place))), nil))
+	if place < 0 {
+		r.Mul(r, p)
+	} else {
+		r.Quo(r, p)
+	}
+	q, m := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
+	if m.Abs(m).Lsh(m, 1).Cmp(r.Denom()) >= 0 {
+		q.Add(q, big.NewInt(int64(r.Sign())))
+	}
+	return q
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // fixed prints x with enough decimals to show the digit at place.
