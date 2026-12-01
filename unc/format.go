@@ -1,6 +1,7 @@
 package unc
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -49,6 +50,39 @@ func RoundUnc(u float64, rule Rule) (float64, int) {
 		place++
 	}
 	return shift(r, place), place
+}
+
+// Format writes v ± u with u rounded by rule and v rounded to the same
+// decimal place, so Format(9.788, 0.1826, Auto) is "9.79 ± 0.18".
+func Format(v, u float64, rule Rule) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) || math.IsNaN(u) || math.IsInf(u, 0) {
+		return fmt.Sprintf("%g ± %g", v, u)
+	}
+	if u == 0 {
+		return exact(v)
+	}
+	ur, place := RoundUnc(math.Abs(u), rule)
+	return fixed(roundAt(v, place), place) + " ± " + fixed(ur, place)
+}
+
+func exact(v float64) string {
+	if v == 0 {
+		v = 0 // drops the sign of -0
+	}
+	return strconv.FormatFloat(v, 'g', 6, 64)
+}
+
+func roundAt(x float64, place int) float64 {
+	return shift(math.Round(shift(x, -place)), place)
+}
+
+// fixed prints x with enough decimals to show the digit at place.
+func fixed(x float64, place int) string {
+	s := strconv.FormatFloat(x, 'f', max(0, -place), 64)
+	if strings.Trim(s, "-0.") == "" {
+		s = strings.TrimPrefix(s, "-")
+	}
+	return s
 }
 
 // mantissa returns the digits of x's shortest representation and the
