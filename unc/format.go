@@ -17,6 +17,40 @@ const (
 	PDG // the Particle Data Group rule, from the first three digits
 )
 
+type Style int
+
+const (
+	Plain Style = iota // 9.79 ± 0.18
+	Latex              // 9.79 \pm 0.18
+	Paren              // 9.79(18)
+)
+
+func ParseRule(s string) (Rule, error) {
+	switch strings.ToLower(s) {
+	case "auto":
+		return Auto, nil
+	case "1":
+		return OneDigit, nil
+	case "2":
+		return TwoDigits, nil
+	case "pdg":
+		return PDG, nil
+	}
+	return Auto, fmt.Errorf("unknown rounding %q (use auto, 1, 2 or pdg)", s)
+}
+
+func ParseStyle(s string) (Style, error) {
+	switch strings.ToLower(s) {
+	case "plain":
+		return Plain, nil
+	case "latex":
+		return Latex, nil
+	case "paren", "concise":
+		return Paren, nil
+	}
+	return Plain, fmt.Errorf("unknown format %q (use plain, latex or paren)", s)
+}
+
 // RoundUnc rounds an uncertainty with the given rule. It also returns the
 // decimal place of the last digit kept: -2 for 0.18, 2 for 300.
 func RoundUnc(u float64, rule Rule) (float64, int) {
@@ -53,10 +87,14 @@ func RoundUnc(u float64, rule Rule) (float64, int) {
 }
 
 // Format writes v ± u with u rounded by rule and v rounded to the same
-// decimal place, so Format(9.788, 0.1826, Auto) is "9.79 ± 0.18".
-func Format(v, u float64, rule Rule) string {
+// decimal place, so Format(9.788, 0.1826, Auto, Plain) is "9.79 ± 0.18".
+func Format(v, u float64, rule Rule, style Style) string {
+	pm := " ± "
+	if style == Latex {
+		pm = ` \pm `
+	}
 	if math.IsNaN(v) || math.IsInf(v, 0) || math.IsNaN(u) || math.IsInf(u, 0) {
-		return fmt.Sprintf("%g ± %g", v, u)
+		return fmt.Sprint(v) + pm + fmt.Sprint(u)
 	}
 	if u == 0 {
 		return exact(v)
@@ -64,13 +102,28 @@ func Format(v, u float64, rule Rule) string {
 	ur, place := RoundUnc(math.Abs(u), rule)
 	vr := roundAt(v, place)
 	_, exp := mantissa(max(math.Abs(vr), ur))
-	if place <= 0 && exp > -4 && exp < 6 {
-		return fixed(vr, place) + " ± " + fixed(ur, place)
+	sci := place > 0 || exp <= -4 || exp >= 6
+	if !sci {
+		exp = 0
 	}
-	// shared exponent: (1.23 ± 0.03)e4
 	vs := fixed(shift(vr, -exp), place-exp)
 	us := fixed(shift(ur, -exp), place-exp)
-	return "(" + vs + " ± " + us + ")e" + strconv.Itoa(exp)
+	e := strconv.Itoa(exp)
+
+	switch {
+	case style == Paren:
+		// the uncertainty as digits of the last places: 9.79(18)
+		s := vs + "(" + strconv.FormatFloat(math.Round(shift(ur, -place)), 'f', 0, 64) + ")"
+		if sci {
+			s += "e" + e
+		}
+		return s
+	case !sci:
+		return vs + pm + us
+	case style == Latex:
+		return "(" + vs + pm + us + `) \times 10^{` + e + "}"
+	}
+	return "(" + vs + pm + us + ")e" + e
 }
 
 func exact(v float64) string {
