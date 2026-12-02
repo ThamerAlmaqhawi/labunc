@@ -32,3 +32,42 @@ func Describe(xs []float64) (Summary, error) {
 	std := math.Sqrt(ss / float64(n-1))
 	return Summary{N: n, Mean: mean, Std: std, StdErr: std / math.Sqrt(float64(n))}, nil
 }
+
+// CI95 returns the half width of the 95% confidence interval of the mean.
+func (s Summary) CI95() float64 {
+	return T95(s.N-1) * s.StdErr
+}
+
+// two-sided 95% Student t values for 1 to 30 degrees of freedom
+var t95 = [...]float64{
+	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+	2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+	2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+}
+
+// past 30, t by 1/df, ending at the normal value for infinite df
+var t95Far = []struct{ inv, t float64 }{
+	{1.0 / 30, 2.042},
+	{1.0 / 40, 2.021},
+	{1.0 / 60, 2.000},
+	{1.0 / 120, 1.980},
+	{0, 1.960},
+}
+
+// T95 returns the two-sided 95% Student t value for df degrees of
+// freedom, interpolating linearly in 1/df above 30. It is NaN for df < 1.
+func T95(df int) float64 {
+	if df < 1 {
+		return math.NaN()
+	}
+	if df <= len(t95) {
+		return t95[df-1]
+	}
+	x := 1 / float64(df)
+	i := 1
+	for x < t95Far[i].inv {
+		i++
+	}
+	a, b := t95Far[i-1], t95Far[i]
+	return a.t + (a.inv-x)/(a.inv-b.inv)*(b.t-a.t)
+}
