@@ -3,6 +3,7 @@ package unc
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"sort"
 	"strings"
 )
@@ -277,4 +278,73 @@ func (e *Expr) variables(vals map[string]Measurement) (names, missing []string) 
 		}
 	}
 	return names, missing
+}
+
+// MCResult is the outcome of a Monte Carlo run.
+type MCResult struct {
+	N       int // samples with a finite result
+	Dropped int // samples where the formula was undefined
+	Mean    float64
+	Std     float64
+	Lo, Hi  float64 // central 95% interval
+}
+
+// MonteCarlo evaluates the formula n times with every measurement drawn
+// from a normal distribution with its value and uncertainty. Samples
+// that give NaN or an infinite result are dropped.
+func (e *Expr) MonteCarlo(vals map[string]Measurement, n int, seed uint64) (MCResult, error) {
+	names, missing := e.variables(vals)
+	if len(missing) > 0 {
+		return MCResult{}, fmt.Errorf("no value for %s", strings.Join(missing, ", "))
+	}
+	if n < 2 {
+		return MCResult{}, fmt.Errorf("need at least 2 samples, got %d", n)
+	}
+	rng := rand.New(rand.NewPCG(seed, seed))
+	x := make(map[string]float64, len(vals))
+	for name, m := range vals {
+		x[name] = m.Value
+	}
+	ys := make([]float64, 0, n)
+	for i := 0; i < n; i++ {
+		for _, name := range names {
+			if m := vals[name]; m.Unc > 0 {
+				x[name] = m.Value + m.Unc*rng.NormFloat64()
+			}
+		}
+		y, err := e.Eval(x)
+		if err != nil {
+			return MCResult{}, err
+		}
+		if !math.IsNaN(y) && !math.IsInf(y, 0) {
+			ys = append(ys, y)
+		}
+	}
+	if len(ys) < 2 {
+		return MCResult{}, fmt.Errorf("the formula is undefined for %d of %d samples", n-len(ys), n)
+	}
+	s, err := Describe(ys)
+	if err != nil {
+		return MCResult{}, err
+	}
+	sort.Float64s(ys)
+	return MCResult{
+		N:       len(ys),
+		Dropped: n - len(ys),
+		Mean:    s.Mean,
+		Std:     s.Std,
+		Lo:      quantile(ys, 0.025),
+		Hi:      quantile(ys, 0.975),
+	}, nil
+}
+
+// quantile interpolates between the two nearest values of sorted xs.
+func quantile(xs []float64, p float64) float64 {
+	pos := p * float64(len(xs)-1)
+	i := int(pos)
+	if i+1 >= len(xs) {
+		return xs[len(xs)-1]
+	}
+	f := pos - float64(i)
+	return xs[i] + f*(xs[i+1]-xs[i])
 }
