@@ -38,6 +38,37 @@ func (s Summary) CI95() float64 {
 	return T95(s.N-1) * s.StdErr
 }
 
+// Weighted is the mean of measurements weighted by 1/u^2.
+type Weighted struct {
+	Mean float64
+	Unc  float64
+	Chi2 float64 // reduced chi squared, about 1 when the scatter fits the uncertainties
+}
+
+// WeightedMean averages measurements that have different uncertainties.
+// Every measurement needs an uncertainty.
+func WeightedMean(ms []Measurement) (Weighted, error) {
+	if len(ms) < 2 {
+		return Weighted{}, fmt.Errorf("need at least 2 readings, got %d", len(ms))
+	}
+	var sw, swx float64
+	for i, m := range ms {
+		if !(m.Unc > 0) {
+			return Weighted{}, fmt.Errorf("reading %d has no uncertainty", i+1)
+		}
+		w := 1 / (m.Unc * m.Unc)
+		sw += w
+		swx += w * m.Value
+	}
+	mean := swx / sw
+	var chi2 float64
+	for _, m := range ms {
+		d := (m.Value - mean) / m.Unc
+		chi2 += d * d
+	}
+	return Weighted{Mean: mean, Unc: 1 / math.Sqrt(sw), Chi2: chi2 / float64(len(ms)-1)}, nil
+}
+
 // two-sided 95% Student t values for 1 to 30 degrees of freedom
 var t95 = [...]float64{
 	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
