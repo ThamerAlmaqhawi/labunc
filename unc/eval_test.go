@@ -381,3 +381,101 @@ func TestPropagateInfiniteDerivativeWithoutUncertainty(t *testing.T) {
 		t.Errorf("got %g ± %g, want 1 ± 0.1", r.Value, r.Unc)
 	}
 }
+
+func monteCarlo(t *testing.T, src string, vals map[string]Measurement, n int) (MCResult, error) {
+	t.Helper()
+	e, err := Parse(src)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", src, err)
+	}
+	return e.MonteCarlo(vals, n, 1)
+}
+
+func TestMonteCarloLinear(t *testing.T) {
+	vals := map[string]Measurement{"a": {1, 0.1}, "b": {2, 0.2}}
+	lin, err := propagate(t, "2*a + 3*b", vals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mc, err := monteCarlo(t, "2*a + 3*b", vals, 100000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mc.N != 100000 || mc.Dropped != 0 {
+		t.Errorf("N = %d, dropped = %d, want 100000 and 0", mc.N, mc.Dropped)
+	}
+	if math.Abs(mc.Mean-lin.Value) > 0.01 {
+		t.Errorf("mean %g, want about %g", mc.Mean, lin.Value)
+	}
+	if math.Abs(mc.Std/lin.Unc-1) > 0.02 {
+		t.Errorf("std %g, want about %g", mc.Std, lin.Unc)
+	}
+	lo, hi := lin.Value-1.96*lin.Unc, lin.Value+1.96*lin.Unc
+	if math.Abs(mc.Lo-lo) > 0.03 || math.Abs(mc.Hi-hi) > 0.03 {
+		t.Errorf("interval [%g, %g], want about [%g, %g]", mc.Lo, mc.Hi, lo, hi)
+	}
+}
+
+func TestMonteCarloSameSeed(t *testing.T) {
+	vals := map[string]Measurement{"L": {1.2, 0.005}, "T": {2.2, 0.02}}
+	a, err := monteCarlo(t, "4*pi^2*L/T^2", vals, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := monteCarlo(t, "4*pi^2*L/T^2", vals, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Errorf("same seed gave %+v and %+v", a, b)
+	}
+}
+
+func TestMonteCarloExact(t *testing.T) {
+	r, err := monteCarlo(t, "x*y", map[string]Measurement{"x": {2, 0}, "y": {3, 0}}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Mean != 6 || r.Std != 0 || r.Lo != 6 || r.Hi != 6 {
+		t.Errorf("got %+v, want every sample at 6", r)
+	}
+}
+
+func TestMonteCarloDropsUndefined(t *testing.T) {
+	r, err := monteCarlo(t, "sqrt(x)", map[string]Measurement{"x": {0, 1}}, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.N+r.Dropped != 10000 {
+		t.Errorf("N + dropped = %d, want 10000", r.N+r.Dropped)
+	}
+	if r.Dropped < 4500 || r.Dropped > 5500 {
+		t.Errorf("dropped %d samples, want about half", r.Dropped)
+	}
+	if r.Lo < 0 || !(r.Lo < r.Mean && r.Mean < r.Hi) {
+		t.Errorf("got %+v, want 0 <= Lo < Mean < Hi", r)
+	}
+}
+
+func TestMonteCarloErrors(t *testing.T) {
+	tests := []struct {
+		src  string
+		vals map[string]Measurement
+		n    int
+		want string
+	}{
+		{"a + b", map[string]Measurement{"a": {1, 0.1}}, 100, "no value for b"},
+		{"sqrt(x)", map[string]Measurement{"x": {-5, 0.1}}, 100, "undefined for 100 of 100"},
+		{"x", map[string]Measurement{"x": {1, 0.1}}, 1, "at least 2 samples"},
+	}
+	for _, tt := range tests {
+		r, err := monteCarlo(t, tt.src, tt.vals, tt.n)
+		if err == nil {
+			t.Errorf("%s: got %+v, want an error", tt.src, r)
+			continue
+		}
+		if !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: error %q, want it to mention %q", tt.src, err, tt.want)
+		}
+	}
+}
