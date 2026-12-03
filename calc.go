@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"labunc/unc"
 )
@@ -33,7 +34,38 @@ func runCalc(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(stdout, resultLine(e.Name, r.Value, r.Unc, unc.Auto, unc.Plain))
+	if r.Unc > 0 {
+		fmt.Fprintln(stdout)
+		printBudget(stdout, e.Name, r)
+	}
 	return nil
+}
+
+func printBudget(w io.Writer, name string, r unc.Result) {
+	if name == "" {
+		name = "f"
+	}
+	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	fmt.Fprintf(tw, "variable\tvalue\tuncertainty\trelative\td%s/dx\tcontribution\tshare\n", name)
+	uncertain := 0
+	for _, t := range r.Terms {
+		rel := "-"
+		if t.Value != 0 {
+			rel = percent(t.Unc / math.Abs(t.Value))
+		}
+		fmt.Fprintf(tw, "%s\t%g\t%g\t%s\t%.4g\t%.2g\t%.1f%%\n",
+			t.Name, t.Value, t.Unc, rel, t.Deriv, t.Contrib, 100*t.Share)
+		if t.Contrib > 0 {
+			uncertain++
+		}
+	}
+	tw.Flush()
+
+	top := r.Terms[0]
+	if uncertain > 1 && top.Share >= 0.5 {
+		fmt.Fprintf(w, "\n%s accounts for %.0f%% of the variance; improving it helps the most.\n",
+			top.Name, 100*top.Share)
+	}
 }
 
 // parseValues reads arguments like L=1.200+-0.005.
