@@ -90,6 +90,7 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	warnNoUnc(stderr, t, results)
 	switch *format {
 	case "md":
 		err = writeMarkdown(stdout, t, name, results, rule)
@@ -130,6 +131,38 @@ func printSummary(w io.Writer, name string, results []unc.Result, rule unc.Rule)
 			unc.Format(wm.Mean, wm.Unc, rule, unc.Plain), wm.Chi2)
 	}
 	return tw.Flush()
+}
+
+// warnNoUnc warns about input columns that have no uncertainty, in all
+// rows or only in some.
+func warnNoUnc(w io.Writer, t *csvTable, results []unc.Result) {
+	lines := map[string][]string{}
+	var names []string
+	for i, r := range results {
+		for _, term := range r.Terms {
+			if term.Unc > 0 || t.index(term.Name) < 0 {
+				continue
+			}
+			if lines[term.Name] == nil {
+				names = append(names, term.Name)
+			}
+			lines[term.Name] = append(lines[term.Name], strconv.Itoa(t.line[i]))
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		l := lines[name]
+		switch {
+		case len(l) == len(results):
+			fmt.Fprintf(w, "labunc table: warning: column %s has no uncertainty, add %s_err or -u %s=UNC\n",
+				name, name, name)
+		case len(l) == 1:
+			fmt.Fprintf(w, "labunc table: warning: column %s has no uncertainty on line %s\n", name, l[0])
+		default:
+			fmt.Fprintf(w, "labunc table: warning: column %s has no uncertainty on lines %s\n",
+				name, strings.Join(l, ", "))
+		}
+	}
 }
 
 // writeCSV writes the table with the result in two more columns, NAME
