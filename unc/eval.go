@@ -273,11 +273,17 @@ func (e *Expr) variables(vals map[string]Measurement) (names, missing []string) 
 	for _, name := range e.Idents() {
 		if _, ok := vals[name]; ok {
 			names = append(names, name)
-		} else if _, ok := constants[name]; !ok {
+		} else if !IsConstant(name) {
 			missing = append(missing, name)
 		}
 	}
 	return names, missing
+}
+
+// IsConstant reports whether name is a built-in constant like pi.
+func IsConstant(name string) bool {
+	_, ok := constants[name]
+	return ok
 }
 
 // MCResult is the outcome of a Monte Carlo run.

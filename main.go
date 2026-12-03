@@ -28,12 +28,22 @@ calc flags:
   -q             print only the result, without the budget
   -mc N          also run a Monte Carlo check with N samples
   -seed N        random seed for -mc (default 1)
+
+table flags:
+  -f FORMULA     formula to evaluate for every row
+  -u NAME=UNC    uncertainty of a column, like -u L=0.002 or -u L=1%
+  -c NAME=VALUE  value used for all rows, like -c m=0.250+-0.001
+  -digits RULE   as for calc
+
+In a table, a column's uncertainty comes from the cell itself, then from
+a column named NAME_err, then from -u.
 `
 
 type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 
 var commands = map[string]command{
-	"calc": runCalc,
+	"calc":  runCalc,
+	"table": runTable,
 }
 
 // usageError is a mistake in the command line. It exits with status 2.
@@ -138,6 +148,10 @@ type csvTable struct {
 	header []string
 	rows   [][]string
 	line   []int
+}
+
+func (t *csvTable) index(col string) int {
+	return slices.Index(t.header, col)
 }
 
 // readCSV reads a CSV file, or stdin when name is "-". Lines starting
