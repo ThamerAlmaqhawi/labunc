@@ -22,7 +22,9 @@ Flags can come before or after the other arguments.
 
 type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) error
 
-var commands = map[string]command{}
+var commands = map[string]command{
+	"calc": runCalc,
+}
 
 // usageError is a mistake in the command line. It exits with status 2.
 type usageError string
