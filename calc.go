@@ -14,9 +14,25 @@ import (
 
 func runCalc(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("calc", flag.ContinueOnError)
+	digits := fs.String("digits", "auto", "")
+	format := fs.String("format", "plain", "")
+	quiet := fs.Bool("q", false, "")
+	samples := fs.Int("mc", 0, "")
+	seed := fs.Uint64("seed", 1, "")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
+	}
+	rule, err := unc.ParseRule(*digits)
+	if err != nil {
+		return usageError(err.Error())
+	}
+	style, err := unc.ParseStyle(*format)
+	if err != nil {
+		return usageError(err.Error())
+	}
+	if *samples < 0 {
+		return usageError("-mc needs a positive number of samples")
 	}
 	if len(rest) == 0 {
 		return usageError("missing formula")
@@ -33,8 +49,24 @@ func runCalc(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, resultLine(e.Name, r.Value, r.Unc, unc.Auto, unc.Plain))
-	if r.Unc > 0 {
+	fmt.Fprintln(stdout, resultLine(e.Name, r.Value, r.Unc, rule, style))
+
+	if *samples > 0 {
+		mc, err := e.MonteCarlo(vals, *samples, *seed)
+		if err != nil {
+			return err
+		}
+		lo, _ := unc.Split(mc.Lo, mc.Std, rule)
+		hi, _ := unc.Split(mc.Hi, mc.Std, rule)
+		fmt.Fprintf(stdout, "monte carlo: %s, 95%% interval %s to %s (%d samples",
+			unc.Format(mc.Mean, mc.Std, rule, style), lo, hi, mc.N)
+		if mc.Dropped > 0 {
+			fmt.Fprintf(stdout, ", %d undefined", mc.Dropped)
+		}
+		fmt.Fprintln(stdout, ")")
+	}
+
+	if r.Unc > 0 && !*quiet {
 		fmt.Fprintln(stdout)
 		printBudget(stdout, e.Name, r)
 	}

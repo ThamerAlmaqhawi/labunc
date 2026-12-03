@@ -18,6 +18,13 @@ const usage = `usage:
 
 Values are written as 1.200+-0.005, 1.200±0.005, 1.200+-0.4% or 1.200(5).
 Flags can come before or after the other arguments.
+
+calc flags:
+  -digits RULE   significant digits of the uncertainty: auto, 1, 2 or pdg
+  -format STYLE  plain, latex or paren
+  -q             print only the result, without the budget
+  -mc N          also run a Monte Carlo check with N samples
+  -seed N        random seed for -mc (default 1)
 `
 
 type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) error
