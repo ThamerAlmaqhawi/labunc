@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"unicode/utf8"
 
 	"labunc/unc"
@@ -34,6 +35,7 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	digits := fs.String("digits", "auto", "")
 	format := fs.String("format", "csv", "")
 	raw := fs.Bool("raw", false, "")
+	summary := fs.Bool("summary", false, "")
 	var uFlags, cFlags listFlag
 	fs.Var(&uFlags, "u", "")
 	fs.Var(&cFlags, "c", "")
@@ -90,11 +92,44 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	switch *format {
 	case "md":
-		return writeMarkdown(stdout, t, name, results, rule)
+		err = writeMarkdown(stdout, t, name, results, rule)
 	case "latex":
-		return writeLatex(stdout, t, name, results, rule)
+		err = writeLatex(stdout, t, name, results, rule)
+	default:
+		err = writeCSV(stdout, t, name, results, rule, *raw)
 	}
-	return writeCSV(stdout, t, name, results, rule, *raw)
+	if err != nil || !*summary {
+		return err
+	}
+	return printSummary(stderr, name, results, rule)
+}
+
+// printSummary prints the mean of the results over all rows, with its
+// standard error and 95% interval, and the weighted mean.
+func printSummary(w io.Writer, name string, results []unc.Result, rule unc.Rule) error {
+	xs := make([]float64, len(results))
+	ms := make([]unc.Measurement, len(results))
+	for i, r := range results {
+		xs[i] = r.Value
+		ms[i] = unc.Measurement{Value: r.Value, Unc: r.Unc}
+	}
+	s, err := unc.Describe(xs)
+	if err != nil {
+		return fmt.Errorf("summary: %v", err)
+	}
+	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	fmt.Fprintf(tw, "%s over %d rows\n", name, s.N)
+	fmt.Fprintf(tw, "mean ± standard error\t%s\n", unc.Format(s.Mean, s.StdErr, rule, unc.Plain))
+	fmt.Fprintf(tw, "mean ± 95%% CI\t%s\t(t = %.3f)\n",
+		unc.Format(s.Mean, s.CI95(), rule, unc.Plain), unc.T95(s.N-1))
+	wm, err := unc.WeightedMean(ms)
+	if err != nil {
+		fmt.Fprintf(tw, "weighted mean\t-\t(%v)\n", err)
+	} else {
+		fmt.Fprintf(tw, "weighted mean\t%s\t(reduced chi2 = %.2f)\n",
+			unc.Format(wm.Mean, wm.Unc, rule, unc.Plain), wm.Chi2)
+	}
+	return tw.Flush()
 }
 
 // writeCSV writes the table with the result in two more columns, NAME

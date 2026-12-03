@@ -36,6 +36,7 @@ table flags:
   -digits RULE   as for calc
   -format FMT    csv, md or latex (default csv)
   -raw           write the result with full precision (csv only)
+  -summary       print the mean of the result over all rows to stderr
 
 In csv the result is added as two columns, NAME and NAME_err. The
 uncertainty of an input column comes from the cell itself, then from a
