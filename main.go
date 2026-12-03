@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bufio"
+	"encoding/csv"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -126,4 +129,88 @@ func needsValue(fs *flag.FlagSet, s string) bool {
 	}
 	b, ok := f.Value.(interface{ IsBoolFlag() bool })
 	return !ok || !b.IsBoolFlag()
+}
+
+// csvTable is a CSV file with a header row. line has the line number of
+// every row in the file, for error messages.
+type csvTable struct {
+	name   string
+	header []string
+	rows   [][]string
+	line   []int
+}
+
+// readCSV reads a CSV file, or stdin when name is "-". Lines starting
+// with # and blank rows are skipped.
+func readCSV(name string, stdin io.Reader) (*csvTable, error) {
+	r := stdin
+	if name == "-" {
+		name = "stdin"
+	} else {
+		f, err := os.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		r = f
+	}
+	// files saved by Excel start with a byte order mark
+	br := bufio.NewReader(r)
+	if b, _ := br.Peek(3); string(b) == "\ufeff" {
+		br.Discard(3)
+	}
+	cr := csv.NewReader(br)
+	cr.Comment = '#'
+	cr.FieldsPerRecord = -1
+
+	t := &csvTable{name: name}
+	for {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			break
+		}
+		var pe *csv.ParseError
+		if errors.As(err, &pe) {
+			return nil, fmt.Errorf("%s line %d: %v", name, pe.Line, pe.Err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		line, _ := cr.FieldPos(0)
+		for i := range rec {
+			rec[i] = strings.TrimSpace(rec[i])
+		}
+		if strings.Join(rec, "") == "" {
+			continue
+		}
+		if t.header == nil {
+			if err := checkHeader(rec); err != nil {
+				return nil, fmt.Errorf("%s line %d: %v", name, line, err)
+			}
+			t.header = rec
+			continue
+		}
+		if len(rec) != len(t.header) {
+			return nil, fmt.Errorf("%s line %d: expected %d fields like the header, got %d",
+				name, line, len(t.header), len(rec))
+		}
+		t.rows = append(t.rows, rec)
+		t.line = append(t.line, line)
+	}
+	if t.header == nil {
+		return nil, fmt.Errorf("%s: no header row", name)
+	}
+	return t, nil
+}
+
+func checkHeader(cols []string) error {
+	for i, c := range cols {
+		if c == "" {
+			return fmt.Errorf("column %d has no name", i+1)
+		}
+		if slices.Index(cols, c) < i {
+			return fmt.Errorf("column %s appears twice", c)
+		}
+	}
+	return nil
 }

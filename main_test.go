@@ -73,3 +73,42 @@ func TestParseFlagsErrors(t *testing.T) {
 		t.Errorf("-h gave %v, want flag.ErrHelp", err)
 	}
 }
+
+func TestReadCSV(t *testing.T) {
+	in := "\ufeff# lab 3\nL, T\n\n0.4,1.28\n,\n# second set\n0.6,\"1.54\"\n"
+	tb, err := readCSV("-", strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"L", "T"}; !reflect.DeepEqual(tb.header, want) {
+		t.Errorf("header = %q, want %q", tb.header, want)
+	}
+	if want := [][]string{{"0.4", "1.28"}, {"0.6", "1.54"}}; !reflect.DeepEqual(tb.rows, want) {
+		t.Errorf("rows = %q, want %q", tb.rows, want)
+	}
+	if want := []int{4, 7}; !reflect.DeepEqual(tb.line, want) {
+		t.Errorf("lines = %v, want %v", tb.line, want)
+	}
+}
+
+func TestReadCSVErrors(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"", "stdin: no header row"},
+		{"# only a comment\n", "stdin: no header row"},
+		{"a,b\n1,2\n3\n", "stdin line 3: expected 2 fields like the header, got 1"},
+		{"a,a\n1,2\n", "stdin line 1: column a appears twice"},
+		{"a,,c\n", "stdin line 1: column 2 has no name"},
+		{"a,b\n1,2\"x\n", "stdin line 2: bare \""},
+	}
+	for _, tt := range tests {
+		_, err := readCSV("-", strings.NewReader(tt.in))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("readCSV(%q) error = %v, want %q", tt.in, err, tt.want)
+		}
+	}
+	if _, err := readCSV("no-such-file.csv", nil); err == nil {
+		t.Error("missing file gave no error")
+	}
+}
