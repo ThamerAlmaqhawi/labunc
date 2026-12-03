@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"labunc/unc"
 )
@@ -31,6 +32,7 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("table", flag.ContinueOnError)
 	formula := fs.String("f", "", "")
 	digits := fs.String("digits", "auto", "")
+	format := fs.String("format", "csv", "")
 	raw := fs.Bool("raw", false, "")
 	var uFlags, cFlags listFlag
 	fs.Var(&uFlags, "u", "")
@@ -45,6 +47,14 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	if *formula == "" {
 		return usageError("missing -f FORMULA")
+	}
+	switch *format {
+	case "csv", "md", "latex":
+	default:
+		return usageError(fmt.Sprintf("unknown format %q (use csv, md or latex)", *format))
+	}
+	if *raw && *format != "csv" {
+		return usageError("-raw only works with -format csv")
 	}
 	if len(rest) != 1 {
 		return usageError("expected one CSV file, or - to read stdin")
@@ -78,6 +88,12 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	switch *format {
+	case "md":
+		return writeMarkdown(stdout, t, name, results, rule)
+	case "latex":
+		return writeLatex(stdout, t, name, results, rule)
+	}
 	return writeCSV(stdout, t, name, results, rule, *raw)
 }
 
@@ -96,6 +112,69 @@ func writeCSV(w io.Writer, t *csvTable, name string, results []unc.Result, rule 
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+// writeMarkdown writes the table with the result as one more column,
+// like 9.79 ± 0.18.
+func writeMarkdown(w io.Writer, t *csvTable, name string, results []unc.Result, rule unc.Rule) error {
+	rows := [][]string{append(slices.Clone(t.header), name)}
+	for i, r := range results {
+		rows = append(rows, append(slices.Clone(t.rows[i]), unc.Format(r.Value, r.Unc, rule, unc.Plain)))
+	}
+	width := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for j, c := range row {
+			row[j] = strings.ReplaceAll(c, "|", `\|`)
+			width[j] = max(width[j], utf8.RuneCountInString(row[j]), 3)
+		}
+	}
+	var b strings.Builder
+	for i, row := range rows {
+		mdRow(&b, row, width)
+		if i == 0 {
+			line := make([]string, len(width))
+			for j, n := range width {
+				line[j] = strings.Repeat("-", n)
+			}
+			mdRow(&b, line, width)
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func mdRow(b *strings.Builder, row []string, width []int) {
+	b.WriteString("|")
+	for j, c := range row {
+		b.WriteString(" " + c + strings.Repeat(" ", width[j]-utf8.RuneCountInString(c)) + " |")
+	}
+	b.WriteString("\n")
+}
+
+var latexEscaper = strings.NewReplacer(
+	`\`, `\textbackslash{}`, "&", `\&`, "%", `\%`, "$", `\$`, "#", `\#`, "_", `\_`,
+	"{", `\{`, "}", `\}`, "~", `\textasciitilde{}`, "^", `\textasciicircum{}`, "|", `\textbar{}`,
+)
+
+// writeLatex writes the table as a tabular environment, with the result
+// in math mode as the last column.
+func writeLatex(w io.Writer, t *csvTable, name string, results []unc.Result, rule unc.Rule) error {
+	var b strings.Builder
+	row := func(cells []string, last string) {
+		for _, c := range cells {
+			b.WriteString(latexEscaper.Replace(c) + " & ")
+		}
+		b.WriteString(last + ` \\` + "\n")
+	}
+	fmt.Fprintf(&b, "\\begin{tabular}{%s}\n\\hline\n", strings.Repeat("c", len(t.header)+1))
+	row(t.header, latexEscaper.Replace(name))
+	b.WriteString("\\hline\n")
+	for i, r := range results {
+		row(t.rows[i], "$"+unc.Format(r.Value, r.Unc, rule, unc.Latex)+"$")
+	}
+	b.WriteString("\\hline\n\\end{tabular}\n")
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // parseColUncs reads -u values like L=0.002 and L=1%.

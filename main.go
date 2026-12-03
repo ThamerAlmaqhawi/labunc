@@ -34,11 +34,12 @@ table flags:
   -u NAME=UNC    uncertainty of a column, like -u L=0.002 or -u L=1%
   -c NAME=VALUE  value used for all rows, like -c m=0.250+-0.001
   -digits RULE   as for calc
-  -raw           write the result with full precision
+  -format FMT    csv, md or latex (default csv)
+  -raw           write the result with full precision (csv only)
 
-The result is added as two columns, NAME and NAME_err. The uncertainty of
-an input column comes from the cell itself, then from a column named
-NAME_err, then from -u.
+In csv the result is added as two columns, NAME and NAME_err. The
+uncertainty of an input column comes from the cell itself, then from a
+column named NAME_err, then from -u.
 `
 
 type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) error
