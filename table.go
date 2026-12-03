@@ -31,6 +31,7 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("table", flag.ContinueOnError)
 	formula := fs.String("f", "", "")
 	digits := fs.String("digits", "auto", "")
+	raw := fs.Bool("raw", false, "")
 	var uFlags, cFlags listFlag
 	fs.Var(&uFlags, "u", "")
 	fs.Var(&cFlags, "c", "")
@@ -68,21 +69,33 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if name == "" {
 		name = "result"
 	}
-	if t.index(name) >= 0 {
-		return fmt.Errorf("%s already has a column %s, give the formula another name", t.name, name)
+	for _, col := range []string{name, name + "_err"} {
+		if t.index(col) >= 0 {
+			return fmt.Errorf("%s already has a column %s, give the formula another name", t.name, col)
+		}
 	}
 	results, err := evalTable(e, t, consts, uncs)
 	if err != nil {
 		return err
 	}
+	return writeCSV(stdout, t, name, results, rule, *raw)
+}
 
-	w := csv.NewWriter(stdout)
-	w.Write(append(slices.Clone(t.header), name))
+// writeCSV writes the table with the result in two more columns, NAME
+// and NAME_err, rounded with rule unless raw is set.
+func writeCSV(w io.Writer, t *csvTable, name string, results []unc.Result, rule unc.Rule, raw bool) error {
+	cw := csv.NewWriter(w)
+	cw.Write(append(slices.Clone(t.header), name, name+"_err"))
 	for i, r := range results {
-		w.Write(append(slices.Clone(t.rows[i]), unc.Format(r.Value, r.Unc, rule, unc.Plain)))
+		v, u := unc.Split(r.Value, r.Unc, rule)
+		if raw {
+			v = strconv.FormatFloat(r.Value, 'g', -1, 64)
+			u = strconv.FormatFloat(r.Unc, 'g', -1, 64)
+		}
+		cw.Write(append(slices.Clone(t.rows[i]), v, u))
 	}
-	w.Flush()
-	return w.Error()
+	cw.Flush()
+	return cw.Error()
 }
 
 // parseColUncs reads -u values like L=0.002 and L=1%.
