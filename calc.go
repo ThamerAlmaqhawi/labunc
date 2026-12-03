@@ -41,9 +41,18 @@ func runCalc(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	vals, err := parseValues(rest[1:])
+	vals, names, err := parseValues(rest[1:])
 	if err != nil {
 		return err
+	}
+	used := map[string]bool{}
+	for _, name := range e.Idents() {
+		used[name] = true
+	}
+	for _, name := range names {
+		if !used[name] {
+			fmt.Fprintf(stderr, "labunc calc: warning: %s is not used in the formula\n", name)
+		}
 	}
 	r, err := e.Propagate(vals)
 	if err != nil {
@@ -100,25 +109,28 @@ func printBudget(w io.Writer, name string, r unc.Result) {
 	}
 }
 
-// parseValues reads arguments like L=1.200+-0.005.
-func parseValues(args []string) (map[string]unc.Measurement, error) {
+// parseValues reads arguments like L=1.200+-0.005. It also returns the
+// names in the order they were given.
+func parseValues(args []string) (map[string]unc.Measurement, []string, error) {
 	vals := make(map[string]unc.Measurement, len(args))
+	var names []string
 	for _, a := range args {
 		name, s, ok := strings.Cut(a, "=")
 		name = strings.TrimSpace(name)
 		if !ok || name == "" {
-			return nil, usageError(fmt.Sprintf("expected NAME=VALUE, got %q", a))
+			return nil, nil, usageError(fmt.Sprintf("expected NAME=VALUE, got %q", a))
 		}
 		if _, dup := vals[name]; dup {
-			return nil, usageError(fmt.Sprintf("%s is given twice", name))
+			return nil, nil, usageError(fmt.Sprintf("%s is given twice", name))
 		}
 		m, err := unc.ParseMeasurement(s)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %v", name, err)
+			return nil, nil, fmt.Errorf("%s: %v", name, err)
 		}
 		vals[name] = m
+		names = append(names, name)
 	}
-	return vals, nil
+	return vals, names, nil
 }
 
 func resultLine(name string, v, u float64, rule unc.Rule, style unc.Style) string {
