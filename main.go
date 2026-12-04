@@ -41,6 +41,12 @@ table flags:
 In csv the result is added as two columns, NAME and NAME_err. The
 uncertainty of an input column comes from the cell itself, then from a
 column named NAME_err, then from -u.
+
+stats flags:
+  -digits RULE   as for calc
+
+Without column names, stats uses every column of numbers except the
+NAME_err columns.
 `
 
 type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) error
@@ -48,6 +54,7 @@ type command func(args []string, stdin io.Reader, stdout, stderr io.Writer) erro
 var commands = map[string]command{
 	"calc":  runCalc,
 	"table": runTable,
+	"stats": runStats,
 }
 
 // usageError is a mistake in the command line. It exits with status 2.
