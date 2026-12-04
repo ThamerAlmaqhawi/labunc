@@ -150,6 +150,29 @@ func TestCalcFlags(t *testing.T) {
 	}
 }
 
+func TestPercent(t *testing.T) {
+	tests := []struct {
+		x    float64
+		want string
+	}{
+		{0, "0%"},
+		{0.000042, "0.0042%"},
+		{0.0091, "0.91%"},
+		{0.05, "5.0%"},
+		{0.083, "8.3%"},
+		{0.0996, "10%"},
+		{0.1, "10%"},
+		{0.5, "50%"},
+		{0.954, "95%"},
+		{1.234, "123%"},
+	}
+	for _, tt := range tests {
+		if got := percent(tt.x); got != tt.want {
+			t.Errorf("percent(%g) = %q, want %q", tt.x, got, tt.want)
+		}
+	}
+}
+
 func TestCalcExact(t *testing.T) {
 	code, out, _ := runArgs("", "calc", "x = 2*a - b", "a=1.5", "b=-0.25")
 	if code != 0 || out != "x = 3.25\n" {

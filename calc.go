@@ -144,7 +144,17 @@ func resultLine(name string, v, u float64, rule unc.Rule, style unc.Style) strin
 	return s
 }
 
-// percent writes a fraction as a percentage with two significant digits.
+// percent writes a fraction as a percentage with two significant digits,
+// or as a whole number from 10% up.
 func percent(x float64) string {
-	return strconv.FormatFloat(100*x, 'g', 2, 64) + "%"
+	p := 100 * x
+	if p == 0 {
+		return "0%"
+	}
+	s := strconv.FormatFloat(p, 'e', 1, 64)
+	exp, _ := strconv.Atoi(s[strings.IndexByte(s, 'e')+1:])
+	if exp >= 1 {
+		return strconv.FormatFloat(p, 'f', 0, 64) + "%"
+	}
+	return strconv.FormatFloat(p, 'f', 1-exp, 64) + "%"
 }
