@@ -129,12 +129,23 @@ func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 	return rest, nil
 }
 
+// isFlag reports whether s looks like -q, --digits or -digits=2. Formulas
+// like "-x^2 + 1" are not flags.
 func isFlag(s string) bool {
 	if len(s) < 2 || s[0] != '-' {
 		return false
 	}
-	_, err := strconv.ParseFloat(s, 64)
-	return err != nil
+	if _, err := strconv.ParseFloat(s, 64); err == nil {
+		return false
+	}
+	name, _, _ := strings.Cut(strings.TrimLeft(s, "-"), "=")
+	for i, r := range name {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !letter && (i == 0 || !(r >= '0' && r <= '9' || r == '_' || r == '-')) {
+			return false
+		}
+	}
+	return name != ""
 }
 
 // needsValue reports whether the flag takes the next argument as its

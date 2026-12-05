@@ -35,12 +35,12 @@ func TestParseFlags(t *testing.T) {
 	n := fs.Int("n", 0, "")
 	q := fs.Bool("q", false, "")
 	s := fs.String("s", "", "")
-	args := []string{"a", "-n", "5", "-2.5", "b", "-q", "-s=x", "-1e-3", "-.5", "--", "-n", "c"}
+	args := []string{"a", "-n", "5", "-2.5", "b", "-q", "-s=x", "-1e-3", "-.5", "-x^2 + 1", "--", "-n", "c"}
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"a", "-2.5", "b", "-1e-3", "-.5", "-n", "c"}
+	want := []string{"a", "-2.5", "b", "-1e-3", "-.5", "-x^2 + 1", "-n", "c"}
 	if !reflect.DeepEqual(rest, want) {
 		t.Errorf("rest = %q, want %q", rest, want)
 	}

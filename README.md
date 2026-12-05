@@ -6,14 +6,9 @@ the result the way lab manuals ask, like 9.79 ± 0.18.
 
 ## Install
 
-Needs Go 1.22 or newer, nothing else.
-
-    git clone https://github.com/ThamerAlmaqhawi/project-2.git
-    cd project-2
-    go build
-
-This gives you `./labunc`. `go install .` puts it in your Go bin folder instead.
-Run `labunc help` to see all commands and flags.
+Needs Go 1.22 or newer. Run `go build` in this folder to get `./labunc`, or
+`go install .` to put it in your Go bin folder. `labunc help` lists all
+commands and flags.
 
 ## Calc
 
@@ -59,6 +54,28 @@ For repeated readings, give the numbers or a CSV file and column:
     mean ± 95% CI   2.20 ± 0.02  (t = 4.303)
 
     $ labunc stats examples/pendulum.csv T
+
+## Formulas
+
+Values are written as `1.200+-0.005`, `1.200±0.005`, `1.200+/-0.005`,
+`1.200+-0.4%` or `1.200(5)`. A plain number like `9.81` is exact.
+
+Formulas use `+ - * / ^` (or `**`) and brackets, and can start with `name =`.
+`-2^2` is -4 and `2^3^2` is 512. `pi` and `e` are built in. Functions are
+`sqrt exp ln log10 abs`, `sin cos tan asin acos atan` in radians and
+`sind cosd tand asind acosd atand` in degrees. Use `ln` or `log10`, not `log`.
+
+The uncertainty is propagated to first order, with the measurements taken
+as independent: u = sqrt(sum((df/dx * u_x)^2)).
+
+## Rounding
+
+`-digits` sets the significant digits of the uncertainty: `auto` (default,
+one digit, or two when the first is 1), `1`, `2` or `pdg` (two digits for 100
+to 354, one for 355 to 949, and 950 to 999 goes up to 1000). The value is
+rounded to the same decimal place and halves round up, so 0.25 becomes 0.3.
+Very large or small results share an exponent, like `(1.23 ± 0.03)e4`, and
+`-format paren` gives `9.79(18)`.
 
 ## Tests
 
