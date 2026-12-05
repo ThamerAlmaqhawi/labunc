@@ -30,6 +30,36 @@ Run `labunc help` to see all commands and flags.
 uncertainty, `-format latex` gives `9.79 \pm 0.18` and `-mc 100000` adds a
 Monte Carlo check.
 
+## Tables
+
+`table` runs the formula on every row of a CSV file:
+
+    $ labunc table -f "g = 4*pi^2*L/T^2" -u L=0.002 examples/pendulum.csv
+    L,T,T_err,g,g_err
+    0.400,1.28,0.02,9.6,0.3
+    0.600,1.54,0.02,10.0,0.3
+    0.800,1.81,0.02,9.6,0.2
+    1.000,2.00,0.02,9.87,0.20
+    1.200,2.21,0.03,9.7,0.3
+
+T gets its uncertainty from the T_err column and L from `-u`. Use `-format md`
+or `-format latex` for a table to paste into a report. `-summary` also prints
+the mean of g to stderr: 9.77 ± 0.07, or 9.78 ± 0.11 as a weighted mean.
+
+## Stats
+
+For repeated readings, give the numbers or a CSV file and column:
+
+    $ labunc stats 2.21 2.19 2.20
+    n               3
+    mean            2.2
+    std deviation   0.01
+    standard error  0.0057735
+    mean ± SE       2.200 ± 0.006
+    mean ± 95% CI   2.20 ± 0.02  (t = 4.303)
+
+    $ labunc stats examples/pendulum.csv T
+
 ## Tests
 
     go test ./...
