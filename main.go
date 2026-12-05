@@ -19,8 +19,9 @@ const usage = `usage:
   labunc stats FILE.csv [COLUMN...]
   labunc stats VALUE...
 
-Values are written as 1.200+-0.005, 1.200±0.005, 1.200+-0.4% or 1.200(5).
-Flags can come before or after the other arguments.
+Values are written as 1.200+-0.005, 1.200±0.005, 1.200+/-0.005,
+1.200+-0.4% or 1.200(5). Flags can come before or after the other
+arguments. Use - as FILE.csv to read stdin.
 
 calc flags:
   -digits RULE   significant digits of the uncertainty: auto, 1, 2 or pdg

@@ -105,8 +105,6 @@ func runTable(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return printSummary(stderr, name, results, rule)
 }
 
-// printSummary prints the mean of the results over all rows, with its
-// standard error and 95% interval, and the weighted mean.
 func printSummary(w io.Writer, name string, results []unc.Result, rule unc.Rule) error {
 	xs := make([]float64, len(results))
 	ms := make([]unc.Measurement, len(results))
@@ -267,7 +265,6 @@ func parseColUncs(args []string) (map[string]colUnc, error) {
 	return uncs, nil
 }
 
-// evalTable evaluates the formula for every row of the table.
 func evalTable(e *unc.Expr, t *csvTable, consts map[string]unc.Measurement, uncs map[string]colUnc) ([]unc.Result, error) {
 	for name := range uncs {
 		if t.index(name) < 0 {
